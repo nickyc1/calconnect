@@ -59,7 +59,7 @@ export default function SyncRulesEditor({ accountId, rules, destinations, onSave
           </span>
         </div>
         <textarea id={fieldId} disabled={saving} rows={3} value={terms} onChange={e => { setTerms(e.target.value); setStatus('') }} style={{ maxWidth: 440, padding: 8, border: '1px solid #d5d3ce', borderRadius: 4 }} />
-        <small>One phrase per line, up to 20. Matches ignore capitalization. Leave blank to allow all titles.</small>
+        <small>One phrase per line, up to 20. Capitalization doesn’t matter. Leave blank to allow all titles.</small>
       </div>
       <p style={{ margin: 0, color: '#666' }}>Rules apply when new events sync and existing source events change. Saving does not rewrite existing copies. Title filters also apply when syncing existing events.</p>
       <div><button type="button" disabled={saving} onClick={save} style={{ padding: '8px 16px', border: 0, borderRadius: 4, background: '#14140f', color: 'white', cursor: 'pointer' }}>{saving ? 'Saving…' : 'Save sync rules'}</button></div>
