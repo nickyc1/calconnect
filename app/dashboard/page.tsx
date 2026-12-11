@@ -835,7 +835,7 @@ export default function DashboardPage() {
           transition: opacity 80ms ease;
           font-weight: 400;
         }
-        .cc-tooltip:hover .cc-tooltip-bubble { opacity: 1; }
+        .cc-tooltip:hover .cc-tooltip-bubble, .cc-tooltip:focus-within .cc-tooltip-bubble { opacity: 1; }
       `}</style>
 
       {/* Reconnect banner — appears when any account's refresh token is dead */}
