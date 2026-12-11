@@ -17,6 +17,7 @@ export default function ActivationChecklist({ onConnect }: { onConnect: () => vo
   const [busy, setBusy] = useState(false);
   const [help, setHelp] = useState(false);
   const [message, setMessage] = useState('');
+  const [messageSent, setMessageSent] = useState(false);
   const load = useCallback(async () => {
     try { const r = await fetch('/api/onboarding', { cache: 'no-store' }); if (r.ok) setData(await r.json()); }
     catch { /* Existing dashboard remains usable if setup status cannot load. */ }
@@ -62,18 +63,17 @@ export default function ActivationChecklist({ onConnect }: { onConnect: () => vo
       <label><input type="checkbox" disabled={busy} checked={data.emailOptIn} onChange={e => save('email_preference', e.target.checked)} /> Email me help finishing calendar setup. Stop these emails anytime.</label>
     </div>
     <div style={{ marginTop: 12 }}><label><input type="checkbox" disabled={busy} checked={!!data.tipsOptIn} onChange={e => save('tips_preference', e.target.checked)} /> Email me optional calendar tips after setup. Unsubscribe anytime.</label></div>
-    <p><button onClick={() => setHelp(!help)}>Get setup help</button></p>
+    <p><button onClick={() => setHelp(!help)}>Need help? Message the founder directly</button></p>
     {help && <div>
-      {s.supportOpen ? <p>Your request is in the support queue. Setup reminders are paused. You can also <a href="mailto:n.christensen4@gmail.com?subject=CalConnect%20setup%20help">email support</a>.</p> : <form onSubmit={async e => {
+      {messageSent ? <p role="status">Your message was sent. You should receive a reply in 24 to 48 hours.</p> : <form onSubmit={async e => {
         e.preventDefault(); setBusy(true); setError('');
         try { const r = await fetch('/api/onboarding/support', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message }) });
-          const result = await r.json(); if (!r.ok) throw new Error(result.error); await load();
+          const result = await r.json(); if (!r.ok) throw new Error(result.error); setMessageSent(true); setMessage(''); await load();
         } catch (e: any) { setError(e.message); } finally { setBusy(false); }
       }}>
-        <label htmlFor="setup-help-message">What are you trying to connect, and where did you get stuck?</label>
+        <label htmlFor="setup-help-message">What&apos;s your question?</label>
         <textarea id="setup-help-message" required maxLength={2000} value={message} onChange={e => setMessage(e.target.value)} style={{ display: 'block', width: '100%', minHeight: 90, margin: '8px 0' }} />
-        <p>Included with your request: {s.calendars} calendars, {s.readySources} ready Sources, setup step “{s.stage}”, and whether a mirror succeeded. No event titles or calendar contents.</p>
-        <button disabled={busy} type="submit">Request setup help</button>
+        <button disabled={busy} type="submit">{busy ? 'Sending…' : 'Send message'}</button>
       </form>}
     </div>}
     {error && <p role="alert">{error}</p>}
