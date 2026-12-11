@@ -1,3 +1,4 @@
+import { DEFAULT_SYNC_RULES, validateSyncRules, shouldSkipEvent } from '@/lib/sync-rules';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase-server';
 import { supabaseAdmin } from '@/lib/supabase';
@@ -42,7 +43,7 @@ export async function GET(req: NextRequest) {
 
   const { data: acct } = await (supabaseAdmin as any)
     .from('user_accounts')
-    .select('account_id, mirror_window')
+    .select('account_id, mirror_window, sync_rules')
     .eq('user_id', user.id)
     .eq('account_id', accountId)
     .maybeSingle();
@@ -77,13 +78,10 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Failed to preview calendar' }, { status: 500 });
   }
 
-  // Filter to what will actually mirror.
+  const rules = validateSyncRules((acct as any).sync_rules || DEFAULT_SYNC_RULES);
+  // Apply the same exclusions as the sync engine.
   const filtered = events.filter((e: any) => {
-    if (e.status === 'cancelled') return false;
-    if (e.extendedProperties?.private?.calconnect_is_mirror === 'true') return false;
-    // Skip Free-transparency events so the estimate matches what the
-    // sync engine will actually mirror.
-    if (e.transparency === 'transparent') return false;
+    if (shouldSkipEvent(e, rules)) return false;
     if (mirrorWindow) {
       const overlaps = eventOverlapsWindow(
         {

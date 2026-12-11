@@ -242,3 +242,12 @@ release. Mailing address and separate sending authorization are still outstandin
 Validation for the staged split: 52 Jest tests passed; migrations 022 and 023
 passed the isolated database check; production build passed. No production
 migration, deployment, enrollment or email send performed for this split.
+
+
+## December 10: calendar privacy and title filters — staged
+
+Implementation and exact production migration, deployment, owner test and
+AppSumo reply are staged in [sync-rules-release.md](sync-rules-release.md).
+Nick authorized immediate migration and production deployment on December 10.
+Migration 024 is applied with safe defaults on all 50 accounts. Nick will test
+before the AppSumo reply. Customer email sending remains off.

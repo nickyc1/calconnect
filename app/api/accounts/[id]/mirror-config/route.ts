@@ -1,3 +1,4 @@
+import { validateSyncRules } from '@/lib/sync-rules';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase-server';
 import { supabaseAdmin } from '@/lib/supabase';
@@ -6,18 +7,18 @@ import { supabaseAdmin } from '@/lib/supabase';
  * POST /api/accounts/[id]/mirror-config
  *
  * Update how mirrored blocks appear on OTHER calendars when this account
- * is used as a source. Two fields:
+ * is used as a source. Supported settings include:
  *   - mirrorColorId: Google Calendar event color '1'..'11'
  *   - mirrorLabel:   Short text ("Busy" default, up to 60 chars)
+ *   - syncRules: Title exclusions and per-destination Busy/details mode
  *
  * Server verifies:
  *   - User owns the account (auth + row match)
  *   - colorId is one of Google's valid values
  *   - Label is 1-60 chars, non-empty after trim
  *
- * Changes apply to NEW mirrored blocks going forward. Existing mirrors keep
- * their old color/label — a "re-apply to existing" background job is a
- * follow-up. Nothing on the source calendar itself is touched.
+ * Saving does not rewrite existing events. Sync rules apply on subsequent
+ * creation and source updates. Nothing on the source calendar itself is touched.
  */
 
 const VALID_COLOR_IDS = new Set(['1','2','3','4','5','6','7','8','9','10','11']);
@@ -108,6 +109,18 @@ export async function POST(
       patch.mirror_window = check.value;
     }
 
+    if (body?.syncRules !== undefined) {
+      try { patch.sync_rules = validateSyncRules(body.syncRules); }
+      catch (err: any) { return NextResponse.json({ error: err.message }, { status: 400 }); }
+      const { data: destinations, error } = await (supabaseAdmin as any).from('user_accounts')
+        .select('account_id').eq('user_id', user.id).eq('is_active', true);
+      if (error) return NextResponse.json({ error: 'Could not validate destinations.' }, { status: 500 });
+      const owned = new Set((destinations || []).map((a: any) => a.account_id));
+      if (Object.keys(patch.sync_rules.destination_modes).some(id => id === accountId || !owned.has(id))) {
+        return NextResponse.json({ error: 'Choose another connected calendar as the destination.' }, { status: 400 });
+      }
+    }
+
     if (Object.keys(patch).length === 0) {
       return NextResponse.json({ error: 'No changes supplied.' }, { status: 400 });
     }
@@ -119,7 +132,7 @@ export async function POST(
       .update(patch)
       .eq('account_id', accountId)
       .eq('user_id', user.id)
-      .select('account_id, mirror_color_id, mirror_label, mirror_window')
+      .select('account_id, mirror_color_id, mirror_label, mirror_window, sync_rules')
       .maybeSingle();
 
     if (error) {
@@ -135,6 +148,7 @@ export async function POST(
       mirrorColorId: data.mirror_color_id,
       mirrorLabel: data.mirror_label,
       mirrorWindow: data.mirror_window,
+      syncRules: data.sync_rules,
     });
   } catch (err: any) {
     console.error('mirror-config error:', err);

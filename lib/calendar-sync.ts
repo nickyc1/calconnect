@@ -1,3 +1,4 @@
+import { DEFAULT_SYNC_RULES, validateSyncRules, shouldSkipEvent, mirrorContent, type SyncRules } from './sync-rules';
 import { googleAuth } from './google-auth';
 import { googleCalendar } from './google-calendar';
 import { supabaseAdmin } from './supabase';
@@ -25,6 +26,9 @@ export class CalendarSyncService {
     viaBackfill: boolean = false,
   ) {
     const sourceEventId = sourceEvent.id;
+    const { sourceMirrorColorId, sourceMirrorLabel, mirrorWindow, syncRules } =
+      await this.getSourceMirrorConfig(userId, sourceAccountId);
+    if (shouldSkipEvent(sourceEvent, syncRules)) return { successful: [], failed: [] };
     console.log(`Creating mirrors for event: ${sourceEventId} (${sourceEvent.summary})`);
 
     // Idempotency check
@@ -44,24 +48,6 @@ export class CalendarSyncService {
       };
     }
 
-    // Skip source events marked as "Free" (transparency: 'transparent').
-    // Google Calendar's Free/Busy toggle is the user's own signal that the
-    // event does NOT block time — informational only (a tutoring reminder,
-    // trash day, a friend's birthday). Mirroring those as Busy on the other
-    // calendars would defeat the point. Users can flip an event to Busy on
-    // the source if they want it mirrored.
-    if ((sourceEvent as any).transparency === 'transparent') {
-      console.log(`Event ${sourceEventId} marked Free on source, skipping mirror`);
-      return { successful: [], failed: [] };
-    }
-
-    // Fetch the source account's per-source customization (color + label + window).
-    // These govern how mirrored blocks appear on the OTHER calendars, so a
-    // user can tell "block from personal" apart from "block from side project"
-    // at a glance without event details leaking.
-    const { sourceMirrorColorId, sourceMirrorLabel, mirrorWindow } =
-      await this.getSourceMirrorConfig(userId, sourceAccountId);
-
     // Handle recurring events. Window filtering happens per-instance inside
     // createRecurringMirrors because different instances of the same series
     // land on different days/times.
@@ -76,6 +62,7 @@ export class CalendarSyncService {
         sourceMirrorColorId,
         sourceMirrorLabel,
         mirrorWindow,
+        syncRules,
         viaBackfill,
       );
     }
@@ -113,7 +100,7 @@ export class CalendarSyncService {
             sourceAccountId,
             sourceCalendarId,
             colorId: sourceMirrorColorId,
-            summary: sourceMirrorLabel,
+            ...mirrorContent(sourceEvent, dest.account_id, syncRules, sourceMirrorLabel),
           })
         );
 
@@ -161,19 +148,20 @@ export class CalendarSyncService {
   }
 
   /**
-   * Look up the source account's mirror display config. Returns safe defaults
-   * ('8' = Graphite, 'Busy', null window = 24/7) so this is safe to call in
-   * envs that haven't run migrations 015 or 018 yet.
+   * Load source privacy and filters. Requires migration 024; read failures
+   * stop syncing so unavailable rules cannot silently change privacy.
    */
   private async getSourceMirrorConfig(userId: string, sourceAccountId: string) {
-    const { data } = await (supabaseAdmin as any)
+    const { data, error } = await (supabaseAdmin as any)
       .from('user_accounts')
-      .select('mirror_color_id, mirror_label, mirror_window')
+      .select('mirror_color_id, mirror_label, mirror_window, sync_rules')
       .eq('user_id', userId)
       .eq('account_id', sourceAccountId)
       .maybeSingle();
 
+    if (error || !data) throw new Error('Unable to load calendar sync rules.');
     return {
+      syncRules: validateSyncRules(data.sync_rules || DEFAULT_SYNC_RULES),
       sourceMirrorColorId: (data && data.mirror_color_id) || '8',
       sourceMirrorLabel: (data && data.mirror_label) || 'Busy',
       mirrorWindow: (data && data.mirror_window) as MirrorWindow | null,
@@ -192,6 +180,7 @@ export class CalendarSyncService {
     sourceMirrorColorId: string,
     sourceMirrorLabel: string,
     mirrorWindow: MirrorWindow | null,
+    syncRules: SyncRules,
     viaBackfill: boolean = false,
   ) {
     const baseEventId = sourceEvent.id;
@@ -238,7 +227,7 @@ export class CalendarSyncService {
               sourceAccountId,
               sourceCalendarId,
               colorId: sourceMirrorColorId,
-            summary: sourceMirrorLabel,
+            ...mirrorContent(sourceEvent, dest.account_id, syncRules, sourceMirrorLabel),
               recurringEventId: baseEventId,
             })
           );
@@ -324,6 +313,11 @@ export class CalendarSyncService {
       return { successful: [], failed: [] };
     }
 
+    const { syncRules, sourceMirrorLabel } = await this.getSourceMirrorConfig(userId, mapping.source_account_id);
+    if (shouldSkipEvent(sourceEvent, syncRules)) {
+      await this.deleteMirrorEvents(userId, mapping);
+      return { successful: [], failed: [] };
+    }
     console.log(`Updating ${mapping.mirrored_events.length} mirror(s)`);
 
     const DEBUG_ERIC_USER_ID = 'b22ab8d2-a318-47bf-b5c5-76b1fa0c6827';
@@ -336,6 +330,7 @@ export class CalendarSyncService {
           googleCalendar.updateMirrorEvent(auth, mirror.calendar_id, mirror.event_id, {
             start: sourceEvent.start,
             end: sourceEvent.end,
+            ...mirrorContent(sourceEvent, mirror.account_id, syncRules, sourceMirrorLabel),
           })
         );
         if (debugThisUpdate) {
@@ -452,13 +447,18 @@ export class CalendarSyncService {
         );
         console.log(`Deleted mirror ${mirror.event_id}`);
       } catch (error: any) {
-        if (error?.code !== 404 && error?.status !== 404) {
+        const status = error?.code ?? error?.status ?? error?.response?.status;
+        if (status !== 404 && status !== 410) {
           console.error(`Failed to delete mirror ${mirror.event_id}:`, error);
+          throw error;
         }
       }
     });
 
-    await Promise.allSettled(deletePromises);
+    const results = await Promise.allSettled(deletePromises);
+    if (results.some(result => result.status === 'rejected')) {
+      throw new Error('Some mirror deletions failed; mapping retained for retry.');
+    }
     await this.deleteMappingRecord(mapping.id);
   }
 

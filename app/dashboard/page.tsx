@@ -1,5 +1,8 @@
 'use client'
 
+import SyncRulesEditor from '@/components/SyncRulesEditor'
+import type { SyncRules } from '@/lib/sync-rules'
+
 import { useEffect, useState } from 'react'
 import ActivationChecklist from '@/components/ActivationChecklist'
 import { createBrowserClient } from '@supabase/ssr'
@@ -109,6 +112,7 @@ interface Account {
   is_source_account: boolean
   needs_reauth?: boolean
   mirror_color_id?: string
+  sync_rules?: SyncRules
   mirror_label?: string
   mirror_window?: MirrorWindow | null
   mirror_existing_enabled?: boolean
@@ -1096,7 +1100,7 @@ export default function DashboardPage() {
                       Source
                       <span className="cc-tooltip">
                         <span className="cc-tooltip-trigger">?</span>
-                        <span className="cc-tooltip-bubble">Any new event I add here will appear as Busy on my other calendars.</span>
+                        <span className="cc-tooltip-bubble">New events here sync to my other calendars using my privacy and event filters.</span>
                       </span>
                     </span>
                   </label>
@@ -1204,6 +1208,12 @@ export default function DashboardPage() {
                     </div>
                     </div>
 
+                    <SyncRulesEditor
+                      accountId={account.account_id}
+                      rules={account.sync_rules}
+                      destinations={accounts.filter(a => a.account_id !== account.account_id)}
+                      onSaved={rules => setAccounts(prev => prev.map(a => a.account_id === account.account_id ? { ...a, sync_rules: rules } : a))}
+                    />
                     {/* Pro-only settings: mirror window + backfill */}
                     {isPro ? (
                       <>
@@ -1745,7 +1755,7 @@ export default function DashboardPage() {
                 <>
                   <h3 style={{ margin: '0 0 0.5rem', fontSize: '1.35rem', color: '#14140f' }}>Mirror existing events?</h3>
                   <p style={{ margin: '0 0 1.25rem', color: '#4a4a45', fontSize: '0.95rem', lineHeight: 1.5 }}>
-                    CalConnect will look through events on <strong>{acct.google_email}</strong> over the next 1 year{acct.mirror_window ? ' (only during your selected days/times)' : ''} and create a &quot;Busy&quot; block on your other connected calendars for each one. Your source calendar is never modified.
+                    CalConnect will look through events on <strong>{acct.google_email}</strong> over the next 1 year{acct.mirror_window ? ' (only during your selected days/times)' : ''} and copy matching events to your other connected calendars using your saved privacy and event filters. Your source calendar is never modified.
                   </p>
                   <p style={{ margin: '0 0 1.25rem', color: '#8a887f', fontSize: '0.85rem', lineHeight: 1.5, fontStyle: 'italic' }}>
                     This adds a one-time backfill of events already scheduled. New events on this calendar already mirror automatically.

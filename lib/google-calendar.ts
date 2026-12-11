@@ -43,6 +43,8 @@ class GoogleCalendarService {
       sourceCalendarId: string;
       colorId?: string;
       summary?: string;
+      description?: string;
+      location?: string;
       recurringEventId?: string;
     }
   ): Promise<GoogleCalendarEvent> {
@@ -50,6 +52,8 @@ class GoogleCalendarService {
 
     const mirrorData: any = {
       summary: eventData.summary || 'Busy',
+      description: eventData.description || '',
+      location: eventData.location || '',
       start: eventData.start,
       end: eventData.end,
       visibility: 'private',
@@ -85,7 +89,7 @@ class GoogleCalendarService {
   }
 
   /**
-   * Update a mirror event (time changes only)
+   * Update a mirror event (time and permitted destination details)
    */
   async updateMirrorEvent(
     auth: OAuth2Client,
@@ -94,6 +98,9 @@ class GoogleCalendarService {
     eventData: {
       start: GoogleCalendarEvent['start'];
       end: GoogleCalendarEvent['end'];
+      summary?: string;
+      description?: string;
+      location?: string;
     }
   ): Promise<GoogleCalendarEvent> {
     const calendar = this.getCalendar(auth);
@@ -104,6 +111,10 @@ class GoogleCalendarService {
       requestBody: {
         start: eventData.start,
         end: eventData.end,
+        ...(eventData.summary !== undefined ? { summary: eventData.summary } : {}),
+        ...(eventData.description !== undefined ? { description: eventData.description } : {}),
+        ...(eventData.location !== undefined ? { location: eventData.location } : {}),
+        visibility: 'private',
       },
     });
 
